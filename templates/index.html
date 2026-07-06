@@ -1,25 +1,30 @@
 {% extends 'base.html' %}
 {% block content %}
 {% include 'demo_notice.html' %}
-<div class="row justify-content-center">
-    <div class="col-md-6">
-        <div class="card shadow-sm">
-            <div class="card-body">
-                <h3 class="card-title mb-4">Sign In</h3>
+<div class="row justify-content-center align-items-center" style="min-height: 70vh;">
+    <div class="col-md-6 col-lg-5">
+        <div class="card shadow-lg border-0">
+            <div class="card-body p-5">
+                <div class="text-center mb-4">
+                    <h2 class="card-title fw-bold">Welcome Back</h2>
+                    <p class="text-secondary small">Access your secure local bank dashboard</p>
+                </div>
+                
                 <form action="{{ url_for('signin') }}" method="post">
                     <div class="mb-3">
                         <label class="form-label">Username</label>
-                        <input type="text" name="username" class="form-control" required>
+                        <input type="text" name="username" class="form-control" placeholder="Enter your username" required autocomplete="username">
                     </div>
-                    <div class="mb-3">
+                    <div class="mb-4">
                         <label class="form-label">Password</label>
-                        <input type="password" name="password" class="form-control" required>
+                        <input type="password" name="password" class="form-control" placeholder="Enter your password" required autocomplete="current-password">
                     </div>
                     <button class="btn btn-primary w-100" type="submit">Sign In</button>
                 </form>
-                <div class="mt-3 text-center">
-                    <span>Don't have an account?</span>
-                    <a href="{{ url_for('signup') }}">Sign Up</a>
+                
+                <div class="mt-4 text-center">
+                    <span class="text-secondary small">Don't have an account yet?</span>
+                    <a href="{{ url_for('signup') }}" class="text-info fw-semibold text-decoration-none small d-block d-sm-inline ms-sm-1">Create Account</a>
                 </div>
             </div>
         </div>
