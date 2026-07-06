@@ -1,11 +1,12 @@
 #Database Management Banking
 import mysql.connector as sql
+import os
 
 mydb = sql.connect(
-            host="localhost",
-            user="root",
-            passwd="9927091614",
-            database="bank"
+            host=os.environ.get("DB_HOST", "localhost"),
+            user=os.environ.get("DB_USER", "root"),
+            passwd=os.environ.get("DB_PASSWORD", "9927091614"),
+            database=os.environ.get("DB_NAME", "bank")
 )
 
 cursor = mydb.cursor()
