@@ -131,6 +131,21 @@ def create_tables():
                     amount INTEGER NOT NULL
                 )
             ''')
+        
+        # Check if table has any users; if empty, insert a test user
+        cursor.execute("SELECT COUNT(*) FROM customers")
+        if cursor.fetchone()[0] == 0:
+            from werkzeug.security import generate_password_hash
+            hashed_pw = generate_password_hash("password123")
+            insert_query = "INSERT INTO customers (username, password, name, age, city, balance, account_number, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+            insert_tx_query = "INSERT INTO transactions (username, timedate, account_number, remarks, amount) VALUES (%s, %s, %s, %s, %s)"
+            if DB_TYPE == "sqlite":
+                insert_query = insert_query.replace("%s", "?")
+                insert_tx_query = insert_tx_query.replace("%s", "?")
+            
+            cursor.execute(insert_query, ("testuser", hashed_pw, "Test User", 30, "New York", 5000, 12345678, 1))
+            cursor.execute(insert_tx_query, ("testuser", "2026-07-09 12:00:00", 12345678, "Initial Deposit", 5000))
+            
         conn.commit()
     finally:
         conn.close()
