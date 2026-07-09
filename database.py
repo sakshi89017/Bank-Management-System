@@ -43,7 +43,10 @@ if HAS_MYSQL_CONNECTOR:
         except Exception:
             DB_TYPE = "sqlite"
 
-DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bank.db")
+if os.environ.get("VERCEL") or os.environ.get("NOW_REGION"):
+    DB_FILE = "/tmp/bank.db"
+else:
+    DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bank.db")
 
 def get_db_connection():
     if DB_TYPE == "mysql" and HAS_MYSQL_CONNECTOR:
