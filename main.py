@@ -21,7 +21,7 @@ while True:
     except ValueError:
         print("Invalid Input Try Again with Numbers")
 
-account_number = db_query(f"SELECT account_number FROM customers WHERE username = '{user}';")
+account_number = db_query("SELECT account_number FROM customers WHERE username = %s", (user,))
 
 while status:
     print(f"Welcome {user.capitalize()} Choose Your Banking Service\n")

@@ -1,7 +1,6 @@
 # Bank Services
-from database import *
+from database import db_query
 import datetime
-
 
 class Bank:
     def __init__(self, username, account_number):
@@ -9,82 +8,91 @@ class Bank:
         self.__account_number = account_number
 
     def create_transaction_table(self):
-        db_query(f"CREATE TABLE IF NOT EXISTS {self.__username}_transaction "
-                 f"( timedate VARCHAR(30),"
-                 f"account_number INTEGER,"
-                 f"remarks VARCHAR(30),"
-                 f"amount INTEGER )")
+        # Deprecated: The unified transactions table is created in database.py
+        pass
 
     def balanceequiry(self):
-        temp = db_query(
-            f"SELECT balance FROM customers WHERE username = '{self.__username}';")
-        print(f"{self.__username} Balance is {temp[0][0]}")
+        temp = db_query("SELECT balance FROM customers WHERE username = %s", (self.__username,))
+        if temp:
+            print(f"{self.__username} Balance is {temp[0][0]}")
+            return temp[0][0]
+        else:
+            print("User not found.")
+            return 0
 
     def deposit(self, amount):
-        temp = db_query(
-            f"SELECT balance FROM customers WHERE username = '{self.__username}';")
-        test = amount + temp[0][0]
+        temp = db_query("SELECT balance FROM customers WHERE username = %s", (self.__username,))
+        if not temp:
+            print("User not found.")
+            return
+        
+        new_balance = amount + temp[0][0]
+        db_query("UPDATE customers SET balance = %s WHERE username = %s", (new_balance, self.__username))
+        
+        # Log to unified transactions table
         db_query(
-            f"UPDATE customers SET balance = '{test}' WHERE username = '{self.__username}'; ")
+            "INSERT INTO transactions (username, timedate, account_number, remarks, amount) VALUES (%s, %s, %s, %s, %s)",
+            (self.__username, str(datetime.datetime.now()), self.__account_number, "Amount Deposit", amount)
+        )
+        
         self.balanceequiry()
-        db_query(f"INSERT INTO {self.__username}_transaction VALUES ("
-                 f"'{datetime.datetime.now()}',"
-                 f"'{self.__account_number}',"
-                 f"'Amount Deposit',"
-                 f"'{amount}'"
-                 f")")
-        print(f"{self.__username} Amount is Sucessfully Depositted into Your Account {self.__account_number}")
+        print(f"{self.__username} Amount is Successfully Deposited into Your Account {self.__account_number}")
 
     def withdraw(self, amount):
-        temp = db_query(
-            f"SELECT balance FROM customers WHERE username = '{self.__username}';")
-        if amount > temp[0][0]:
-            print("Insufficient Balance Please Deposit Money")
-        else:
-            test = temp[0][0] - amount
-            db_query(
-                f"UPDATE customers SET balance = '{test}' WHERE username = '{self.__username}'; ")
-            self.balanceequiry()
-            db_query(f"INSERT INTO {self.__username}_transaction VALUES ("
-                     f"'{datetime.datetime.now()}',"
-                     f"'{self.__account_number}',"
-                     f"'Amount Withdraw',"
-                     f"'{amount}'"
-                     f")")
-            print(
-                f"{self.__username} Amount is Sucessfully Withdraw from Your Account {self.__account_number}")
+        temp = db_query("SELECT balance FROM customers WHERE username = %s", (self.__username,))
+        if not temp:
+            print("User not found.")
+            return
 
-    def fundtransfer(self, receive, amount):
-        temp = db_query(
-            f"SELECT balance FROM customers WHERE username = '{self.__username}';")
-        if amount > temp[0][0]:
+        current_balance = temp[0][0]
+        if amount > current_balance:
             print("Insufficient Balance Please Deposit Money")
         else:
-            temp2 = db_query(
-                f"SELECT balance FROM customers WHERE account_number = '{receive}';")
-            if temp2 == []:
-                print("Account Number Does not Exists")
+            new_balance = current_balance - amount
+            db_query("UPDATE customers SET balance = %s WHERE username = %s", (new_balance, self.__username))
+            
+            # Log to unified transactions table
+            db_query(
+                "INSERT INTO transactions (username, timedate, account_number, remarks, amount) VALUES (%s, %s, %s, %s, %s)",
+                (self.__username, str(datetime.datetime.now()), self.__account_number, "Amount Withdraw", amount)
+            )
+            
+            self.balanceequiry()
+            print(f"{self.__username} Amount is Successfully Withdrawn from Your Account {self.__account_number}")
+
+    def fundtransfer(self, receive_account, amount):
+        temp = db_query("SELECT balance FROM customers WHERE username = %s", (self.__username,))
+        if not temp:
+            print("User not found.")
+            return
+
+        current_balance = temp[0][0]
+        if amount > current_balance:
+            print("Insufficient Balance Please Deposit Money")
+        else:
+            temp2 = db_query("SELECT username, balance FROM customers WHERE account_number = %s", (receive_account,))
+            if not temp2:
+                print("Account Number Does not Exist")
             else:
-                test1 = temp[0][0] - amount
-                test2 = amount + temp2[0][0]
+                receiver_username, receiver_balance = temp2[0]
+                
+                new_sender_balance = current_balance - amount
+                new_receiver_balance = receiver_balance + amount
+                
+                db_query("UPDATE customers SET balance = %s WHERE username = %s", (new_sender_balance, self.__username))
+                db_query("UPDATE customers SET balance = %s WHERE account_number = %s", (new_receiver_balance, receive_account))
+                
+                # Log transaction for receiver
                 db_query(
-                    f"UPDATE customers SET balance = '{test1}' WHERE username = '{self.__username}'; ")
+                    "INSERT INTO transactions (username, timedate, account_number, remarks, amount) VALUES (%s, %s, %s, %s, %s)",
+                    (receiver_username, str(datetime.datetime.now()), self.__account_number, f"Fund Transfer From {self.__account_number}", amount)
+                )
+                
+                # Log transaction for sender
                 db_query(
-                    f"UPDATE customers SET balance = '{test2}' WHERE account_number = '{receive}'; ")
-                receiver_username = db_query(
-                    f"SELECT username FROM customers where account_number = '{receive}';")
+                    "INSERT INTO transactions (username, timedate, account_number, remarks, amount) VALUES (%s, %s, %s, %s, %s)",
+                    (self.__username, str(datetime.datetime.now()), self.__account_number, f"Fund Transfer -> {receive_account}", amount)
+                )
+                
                 self.balanceequiry()
-                db_query(f"INSERT INTO {receiver_username[0][0]}_transaction VALUES ("
-                         f"'{datetime.datetime.now()}',"
-                         f"'{self.__account_number}',"
-                         f"'Fund Transfer From {self.__account_number}',"
-                         f"'{amount}'"
-                         f")")
-                db_query(f"INSERT INTO {self.__username}_transaction VALUES ("
-                         f"'{datetime.datetime.now()}',"
-                         f"'{self.__account_number}',"
-                         f"'Fund Transfer -> {receive}',"
-                         f"'{amount}'"
-                         f")")
-                print(
-                    f"{self.__username} Amount is Sucessfully Transaction from Your Account {self.__account_number}")
+                print(f"{self.__username} Amount is Successfully Transferred from Your Account {self.__account_number}")

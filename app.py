@@ -1,52 +1,27 @@
 from flask import Flask, render_template, request, redirect, url_for, flash, session
 import random
 import datetime
-
-USE_DEMO = False
-DEMO_USERS = {}
-DEMO_TRANSACTIONS = {}
-
-try:
-    from database import mydb, cursor, createcustomertable
-    createcustomertable()
-except Exception:
-    USE_DEMO = True
-    mydb = None
-    cursor = None
+from werkzeug.security import generate_password_hash, check_password_hash
+from database import db_query
 
 app = Flask(__name__)
 app.secret_key = "replace-with-a-secure-key"
 
 
-def ensure_safe_username(username):
-    if not username.isalnum():
-        raise ValueError("Invalid username")
-    return username
-
-
 def get_user(username):
-    if USE_DEMO:
-        return DEMO_USERS.get(username)
-
-    cursor.execute(
+    results = db_query(
         "SELECT username, password, name, age, city, balance, account_number FROM customers WHERE username = %s",
         (username,)
     )
-    return cursor.fetchone()
+    return results[0] if results else None
 
 
 def get_user_by_account(account_number):
-    if USE_DEMO:
-        for user in DEMO_USERS.values():
-            if user[6] == account_number:
-                return (user[0], user[5])
-        return None
-
-    cursor.execute(
+    results = db_query(
         "SELECT username, balance FROM customers WHERE account_number = %s",
         (account_number,)
     )
-    return cursor.fetchone()
+    return results[0] if results else None
 
 
 def create_user(username, password, name, age, city):
@@ -57,37 +32,12 @@ def create_user(username, password, name, age, city):
     while get_user_by_account(account_number):
         account_number = random.randint(10000000, 99999999)
 
-    if USE_DEMO:
-        DEMO_USERS[username] = (
-            username,
-            password,
-            name,
-            age,
-            city,
-            0,
-            account_number,
-        )
-        DEMO_TRANSACTIONS[username] = []
-    else:
-        cursor.execute(
-            "INSERT INTO customers (username, password, name, age, city, balance, account_number, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-            (username, password, name, age, city, 0, account_number, 1)
-        )
-        mydb.commit()
-        create_transaction_table(username)
-
-    return account_number
-
-
-def create_transaction_table(username):
-    if USE_DEMO:
-        return
-
-    username = ensure_safe_username(username)
-    cursor.execute(
-        f"CREATE TABLE IF NOT EXISTS {username}_transaction (timedate VARCHAR(30), account_number INTEGER, remarks VARCHAR(100), amount INTEGER)"
+    hashed_password = generate_password_hash(password)
+    db_query(
+        "INSERT INTO customers (username, password, name, age, city, balance, account_number, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        (username, hashed_password, name, age, city, 0, account_number, 1)
     )
-    mydb.commit()
+    return account_number
 
 
 def get_balance(username):
@@ -101,58 +51,24 @@ def get_account_number(username):
 
 
 def add_transaction(username, account_number, remarks, amount):
-    if USE_DEMO:
-        DEMO_TRANSACTIONS.setdefault(username, []).append(
-            (
-                datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                account_number,
-                remarks,
-                amount,
-            )
-        )
-        return
-
-    username = ensure_safe_username(username)
-    create_transaction_table(username)
-    cursor.execute(
-        f"INSERT INTO {username}_transaction (timedate, account_number, remarks, amount) VALUES (%s, %s, %s, %s)",
-        (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), account_number, remarks, amount)
+    db_query(
+        "INSERT INTO transactions (username, timedate, account_number, remarks, amount) VALUES (%s, %s, %s, %s, %s)",
+        (username, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), account_number, remarks, amount)
     )
-    mydb.commit()
 
 
 def get_transactions(username):
-    if USE_DEMO:
-        return sorted(DEMO_TRANSACTIONS.get(username, []), reverse=True)
-
-    username = ensure_safe_username(username)
-    create_transaction_table(username)
-    cursor.execute(
-        f"SELECT timedate, account_number, remarks, amount FROM {username}_transaction ORDER BY timedate DESC"
-    )
-    return cursor.fetchall()
+    return db_query(
+        "SELECT timedate, account_number, remarks, amount FROM transactions WHERE username = %s ORDER BY timedate DESC",
+        (username,)
+    ) or []
 
 
 def update_balance(username, new_balance):
-    if USE_DEMO:
-        current = DEMO_USERS.get(username)
-        if current:
-            DEMO_USERS[username] = (
-                current[0],
-                current[1],
-                current[2],
-                current[3],
-                current[4],
-                new_balance,
-                current[6],
-            )
-        return
-
-    cursor.execute(
+    db_query(
         "UPDATE customers SET balance = %s WHERE username = %s",
         (new_balance, username)
     )
-    mydb.commit()
 
 
 def deposit(username, amount):
@@ -198,6 +114,7 @@ def transfer(sender, receiver_account, amount):
     update_balance(sender, sender_balance - amount)
     update_balance(receiver_username, receiver_balance + amount)
 
+    # Add transaction logs for sender and receiver
     add_transaction(sender, sender_account_number, f"Fund Transfer -> {receiver_account}", amount)
     add_transaction(receiver_username, sender_account_number, f"Fund Transfer From {sender_account_number}", amount)
 
@@ -208,7 +125,8 @@ def transfer(sender, receiver_account, amount):
 def index():
     if session.get("username"):
         return redirect(url_for("dashboard"))
-    return render_template("index.html", use_demo=USE_DEMO)
+    # We no longer need USE_DEMO since SQLite database runs out-of-the-box
+    return render_template("index.html", use_demo=False)
 
 
 @app.route("/signup", methods=["GET", "POST"])
@@ -224,12 +142,11 @@ def signup():
             flash("All fields are required.")
             return redirect(url_for("signup"))
 
-        try:
-            account_number = create_user(username, password, name, int(age), city)
-        except ValueError:
+        if not username.isalnum():
             flash("Username may only contain letters and numbers.")
             return redirect(url_for("signup"))
 
+        account_number = create_user(username, password, name, int(age), city)
         if not account_number:
             flash("Username already exists. Please choose another.")
             return redirect(url_for("signup"))
@@ -250,7 +167,7 @@ def signin():
         return redirect(url_for("index"))
 
     user = get_user(username)
-    if not user or user[1] != password:
+    if not user or not check_password_hash(user[1], password):
         flash("Invalid username or password.")
         return redirect(url_for("index"))
 
@@ -279,7 +196,7 @@ def dashboard():
         balance=balance,
         account_number=account_number,
         transactions=transactions,
-        use_demo=USE_DEMO,
+        use_demo=False,
     )
 
 
